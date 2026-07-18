@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>InterviewBot · 模拟面试</title>
+  <style>
+    body { font-family: system-ui, "Microsoft YaHei", sans-serif; max-width: 760px; margin: 2rem auto; color: #222; }
+    h2 { margin-bottom: .5rem; }
+    #bar { display: flex; gap: .5rem; margin-bottom: 1rem; }
+    input, textarea, button { font: inherit; padding: .5rem; }
+    #log { white-space: pre-wrap; border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; height: 320px; overflow: auto; background: #fafbfc; }
+    textarea { width: 100%; height: 84px; box-sizing: border-box; }
+    .q { color: #1a4f8b; font-weight: 600; }
+    .s { color: #b45309; }
+    .r { color: #047857; }
+    .h { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h2>InterviewBot · 模拟面试 Agent</h2>
+  <div id="bar">
+    岗位：<input id="role" value="后端" style="flex:1" />
+    <button onclick="start()">开始面试</button>
+  </div>
+  <div id="log">点击「开始面试」后，面试官会逐字出题……</div>
+  <p>你的回答：</p>
+  <textarea id="ans" placeholder="在此输入回答，提交后系统会评分并出下一题"></textarea>
+  <p><button onclick="submitAns()">提交回答</button></p>
+
+  <script>
+    let sid = null, es = null;
+    const log = document.getElementById('log');
+    function append(cls, t) {
+      const span = document.createElement('span');
+      span.className = cls; span.textContent = t + '\n';
+      log.appendChild(span); log.scrollTop = log.scrollHeight;
+    }
+    async function start() {
+      const role = document.getElementById('role').value;
+      const r = await fetch('/api/interview/start', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({ role, resume_text: '熟悉 Python 后端开发' })
+      });
+      sid = (await r.json()).session_id;
+      log.textContent = '';
+      stream();
+    }
+    function stream() {
+      if (es) es.close();
+      es = new EventSource('/api/interview/stream?session_id=' + sid);
+      es.addEventListener('question_delta', e => append('q', JSON.parse(e.data).delta));
+      es.addEventListener('question_done', () => { append('', ''); es.close(); });
+      es.addEventListener('score', e => { const d = JSON.parse(e.data); append('s', '【评分 ' + d.score + '】' + d.reason); });
+      es.addEventListener('report', e => {
+        const d = JSON.parse(e.data);
+        append('r', '\n=== 终报告（平均 ' + d.average_score + '/10） ===\n' + d.report);
+        es.close();
+      });
+      es.addEventListener('hint', e => append('h', '（系统）' + JSON.parse(e.data).message));
+    }
+    async function submitAns() {
+      const ans = document.getElementById('ans').value;
+      if (!ans.trim()) return;
+      await fetch('/api/interview/answer', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({ session_id: sid, answer: ans })
+      });
+      document.getElementById('ans').value = '';
+      stream();
+    }
+  </script>
+</body>
+</html>
